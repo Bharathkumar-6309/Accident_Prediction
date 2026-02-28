@@ -1,0 +1,17 @@
+
+{
+  "placeholderImages": [
+    {
+      "id": "hero-accident-analysis",
+      "description": "Abstract visual representation of road safety and data analysis",
+      "imageUrl": "https://picsum.photos/seed/sentinel-hero/1200/800",
+      "imageHint": "road safety"
+    },
+    {
+      "id": "admin-stats",
+      "description": "Analytical dashboard background",
+      "imageUrl": "https://picsum.photos/seed/admin-stats/800/600",
+      "imageHint": "data analysis"
+    }
+  ]
+}
