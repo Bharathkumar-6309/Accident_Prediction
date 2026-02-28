@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "UserProfile",
+      "type": "object",
+      "description": "Represents a user's profile information within the application, excluding sensitive authentication details.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the UserProfile entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "The full name of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "The email address of the user, used for communication and as a login identifier in the authentication system.",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "description": "The role assigned to the user (e.g., 'user', 'admin'), determining access privileges."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "The timestamp when the user profile was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "role",
+        "createdAt"
+      ]
+    },
+    "AccidentPrediction": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "AccidentPrediction",
+      "type": "object",
+      "description": "Represents a single prediction of accident severity based on user-provided inputs.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the AccidentPrediction entity."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to the UserProfile who made this prediction. (Relationship: UserProfile 1:N AccidentPrediction)"
+        },
+        "areaType": {
+          "type": "string",
+          "description": "The type of area where the accident occurred (e.g., 'Urban', 'Rural')."
+        },
+        "causeOfAccident": {
+          "type": "string",
+          "description": "The identified cause of the accident (e.g., 'Overspeeding', 'Distracted Driving')."
+        },
+        "roadFeature": {
+          "type": "string",
+          "description": "Specific feature of the road at the accident location (e.g., 'Intersection', 'Straight Road', 'Curve')."
+        },
+        "roadCondition": {
+          "type": "string",
+          "description": "The condition of the road surface at the time of the accident (e.g., 'Dry', 'Wet', 'Icy')."
+        },
+        "weatherCondition": {
+          "type": "string",
+          "description": "The prevailing weather conditions at the time of the accident (e.g., 'Sunny', 'Rainy', 'Foggy')."
+        },
+        "vehicleResponsible": {
+          "type": "string",
+          "description": "The type of vehicle identified as responsible for the accident (e.g., 'Car', 'Truck', 'Motorcycle')."
+        },
+        "predictedSeverity": {
+          "type": "string",
+          "description": "The predicted severity level of the accident (e.g., 'Minor', 'Moderate', 'Severe')."
+        },
+        "predictedAt": {
+          "type": "string",
+          "description": "The timestamp when the accident severity prediction was made.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "areaType",
+        "causeOfAccident",
+        "roadFeature",
+        "roadCondition",
+        "weatherCondition",
+        "vehicleResponsible",
+        "predictedSeverity",
+        "predictedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "UserProfile",
+          "schema": {
+            "$ref": "#/backend/entities/UserProfile"
+          },
+          "description": "Stores individual user profiles. The document ID `{userId}` directly corresponds to the Firebase Authentication UID, enforcing explicit ownership. This document also includes the user's `role` (e.g., 'user', 'admin') which is semantically linked to the `roles_admin` collection for efficient global admin checks."
+        }
+      },
+      {
+        "path": "/roles_admin/{adminId}",
+        "definition": {
+          "entityName": "UserProfile",
+          "schema": {
+            "$ref": "#/backend/entities/UserProfile"
+          },
+          "description": "A dedicated collection for storing markers for users with the 'admin' role. The document ID `{adminId}` is the UID of an administrator. This allows for quick, authorization-independent permission checks in security rules using `exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid))` without relying on complex reads from other collections. This ensures DBAC and Authorization Independence for global admin access.",
+          "params": [
+            {
+              "name": "adminId",
+              "description": "The unique identifier of a user who holds the 'admin' role."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/predictions/{predictionId}",
+        "definition": {
+          "entityName": "AccidentPrediction",
+          "schema": {
+            "$ref": "#/backend/entities/AccidentPrediction"
+          },
+          "description": "Stores a user's individual accident prediction results. This is a subcollection of a specific user's profile, where the `{userId}` in the path establishes clear, path-based ownership. This structure ensures Authorization Independence and QAP compliance for user-specific data access. Admin access to all predictions will be facilitated via Collection Group Queries.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user who owns this prediction."
+            },
+            {
+              "name": "predictionId",
+              "description": "The unique identifier for a specific accident prediction."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to adhere strictly to the core design principles of Authorization Independence, Clarity of Intent, DBAC, and QAPs, while also addressing the specific requirements of the 'Accident Severity Prediction' application. \n\n**Authorization Independence:**\n1.  **User Profiles (`/users/{userId}`):** Ownership is established directly by the document ID (`{userId}`), which matches the authenticated user's `uid`. This eliminates the need for any `get()` calls to a parent or external document to determine ownership or basic profile access. The user's `role` is stored within this document, and further denormalized for admin checks.\n2.  **Admin Roles (`/roles_admin/{adminId}`):** To achieve highly efficient and independent authorization for admin access, a dedicated top-level collection `roles_admin` is introduced. A document exists in this collection for every user with an 'admin' role. Security rules can check `exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid))` directly. This is a crucial denormalization that ensures admin checks are atomic and do not depend on reading the user's main profile, fulfilling the 'Existence over Content' principle for global roles.\n3.  **Accident Predictions (`/users/{userId}/predictions/{predictionId}`):** By making 'predictions' a subcollection of 'users', the `{userId}` in the path intrinsically links each prediction to its owner. This path-based ownership ensures that authorization for individual predictions is completely independent, as `request.auth.uid` can be directly compared with the `{userId}` wildcard in the path. The `userId` field is kept in the `AccidentPrediction` document for data integrity and flexibility, but it's redundant for authorization given the path structure.\n\n**QAPs (Rules are not Filters):**\n1.  **User-Owned Data:** The hierarchical structure for predictions (`/users/{userId}/predictions/{predictionId}`) is specifically chosen to support QAPs. When a user queries `/users/$(request.auth.uid)/predictions`, the `list` operation is inherently scoped to only their own predictions. This ensures that security rules do not act as filters, as the client's query is already pre-filtered by the path, preventing attempts to retrieve data belonging to other users.\n2.  **Admin Global Views:** For administrators needing to view all user profiles or all accident predictions, Collection Group Queries will be utilized. This allows admins to securely `list` across all subcollections (e.g., all `predictions` collections under all `users`) without exposing individual user data to non-authorized users, aligning with the principle of rules being authorizations, not filters.\n\n**Clarity of Intent & Debuggability:** The consistent use of path segments like `users`, `predictions`, and `roles_admin`, along with descriptive wildcards (`{userId}`, `{predictionId}`, `{adminId}`), makes the purpose and ownership of each document explicit. Authorization rules become straightforward, often involving simple comparisons like `request.auth.uid == userId` or `exists(...)`, which are easy to write, read, and debug."
+  }
+}

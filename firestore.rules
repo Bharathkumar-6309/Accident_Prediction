@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * ACCIDENT SEVERITY PREDICTION - SECURITY RULES DOCUMENTATION
+     *
+     * Core Philosophy:
+     * This ruleset implements a strict "Path-Based Ownership" model combined with "Database-Based 
+     * Access Control" (DBAC) for administrative overrides. Security is enforced primarily by 
+     * matching the Firebase Authentication UID against the document paths.
+     *
+     * Data Structure:
+     * - /users/{userId}: Root profiles where userId is the Firebase Auth UID.
+     * - /roles_admin/{adminId}: A marker collection for global administrators.
+     * - /users/{userId}/predictions/{predictionId}: Private sub-collections for accident predictions.
+     *
+     * Key Security Decisions:
+     * 1. Authorization Independence: Every document contains enough information (either in the path 
+     *    or its own fields) to be authorized without checking external documents, except for 
+     *    admin status.
+     * 2. Existence-Based Roles: Admin status is checked via the existence of a document in 
+     *    /roles_admin/, which is more performant than reading fields from the user profile.
+     * 3. Prototyping Flexibility: Rules do not enforce strict data schemas (types/required fields) 
+     *    but strictly enforce ownership and relational integrity.
+     *
+     * Denormalization for Authorization:
+     * - The `userId` is mirrored inside the `AccidentPrediction` document to allow for consistent 
+     *   internal data validation and potential future collection-group queries.
+     * - The `role` field is denormalized into the `/roles_admin` collection to facilitate 
+     *   O(1) admin permission checks.
+     */
+
+    // --- Helper Functions ---
+
+    /** @description Checks if the request is from an authenticated user. */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** @description Checks if the authenticated user's UID matches the provided userId. */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** @description Checks if the authenticated user's UID exists in the admin roles collection. */
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid));
+    }
+
+    /** @description Verifies ownership and ensures the document exists for state-changing operations. */
+    function isExistingOwner(userId) {
+      return resource != null && isOwner(userId);
+    }
+
+    // --- Collection Rules ---
+
+    /**
+     * @description Rules for managing user profiles. Users can manage their own profile; admins can view all.
+     * @path /users/{userId}
+     * @allow Authenticated user (create) their own profile where document ID matches their UID.
+     * @deny User A (update) User B's profile.
+     * @principle Ownership and Self-Creation (P3.1, P3.4).
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isAdmin();
+    }
+
+    /**
+     * @description Administrative markers. This collection is read-only for authentication checks.
+     * @path /roles_admin/{adminId}
+     * @allow Any signed-in user (get) to check for admin existence.
+     * @deny Any user (create/update/delete) via the client SDK.
+     * @principle DBAC (Database-Based Access Control) for global roles.
+     */
+    match /roles_admin/{adminId} {
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if false;
+    }
+
+    /**
+     * @description Rules for user-specific accident predictions. Data is strictly private to the owner and admins.
+     * @path /users/{userId}/predictions/{predictionId}
+     * @allow Owner (list) predictions under their own path.
+     * @deny User A (get) a prediction stored under User B's path.
+     * @principle Path-based ownership and relational integrity validation (P5).
+     */
+    match /users/{userId}/predictions/{predictionId} {
+      allow get, list: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingOwner(userId) || isAdmin();
+    }
+
+    /**
+     * @description Collection Group rules for administrative oversight across all predictions.
+     * @principle Support for QAPs (Query as Authorization Pattern) for admin views.
+     */
+    match /{path=**}/predictions/{predictionId} {
+      allow read: if isAdmin();
+    }
+  }
+}
